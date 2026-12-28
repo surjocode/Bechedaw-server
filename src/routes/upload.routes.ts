@@ -15,10 +15,6 @@ import {
 
 const router = Router();
 
-// ==========================================
-// CONFIGURATION
-// ==========================================
-
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
 const ALLOWED_IMAGE_TYPES = [
@@ -27,10 +23,6 @@ const ALLOWED_IMAGE_TYPES = [
   "image/webp",
   "image/gif",
 ];
-
-// ==========================================
-// TYPES
-// ==========================================
 
 interface ImgBBResponse {
   success: boolean;
@@ -43,18 +35,12 @@ interface ImgBBResponse {
   };
 }
 
-// ==========================================
-// MULTER CONFIGURATION
-// ==========================================
-
 const upload = multer({
   storage: multer.memoryStorage(),
-
   limits: {
     fileSize: MAX_FILE_SIZE,
     files: 1,
   },
-
   fileFilter: (_req, file, callback) => {
     if (!ALLOWED_IMAGE_TYPES.includes(file.mimetype)) {
       callback(
@@ -68,10 +54,6 @@ const upload = multer({
     callback(null, true);
   },
 });
-
-// ==========================================
-// UPLOAD ERROR HANDLER
-// ==========================================
 
 const handleUpload = (
   req: Request,
@@ -109,20 +91,42 @@ const handleUpload = (
 };
 
 // ==========================================
-// CHECK APPROVED SELLER
+// CHECK APPROVED SELLER - DIAGNOSTIC
 // ==========================================
 
-async function isApprovedSeller(email: string): Promise<boolean> {
+async function isApprovedSeller(
+  email: string
+): Promise<boolean> {
   const db = getDB();
 
-  const seller = await db.collection("user").findOne({
-    email: email.toLowerCase(),
-    role: "seller",
-    sellerStatus: "approved",
-    isBanned: { $ne: true },
+  const normalizedEmail = email.trim().toLowerCase();
+
+  const user = await db.collection("user").findOne(
+    {
+      email: normalizedEmail,
+    },
+    {
+      projection: {
+        role: 1,
+        sellerStatus: 1,
+        isBanned: 1,
+      },
+    }
+  );
+
+  console.log("Seller approval diagnostic:", {
+    userFound: Boolean(user),
+    role: user?.role ?? null,
+    sellerStatus: user?.sellerStatus ?? null,
+    isBanned: user?.isBanned ?? false,
   });
 
-  return Boolean(seller);
+  return Boolean(
+    user &&
+      user.role === "seller" &&
+      user.sellerStatus === "approved" &&
+      user.isBanned !== true
+  );
 }
 
 // ==========================================
@@ -137,18 +141,16 @@ router.post(
   handleUpload,
   async (req: Request, res: Response): Promise<void> => {
     try {
-      const sellerEmail = req.user?.email?.toLowerCase();
+      const sellerEmail = req.user?.email;
 
       if (!sellerEmail) {
         res.status(401).json({
           success: false,
           message: "Seller authentication required.",
         });
-
         return;
       }
 
-      // Verify seller approval from database
       const approved = await isApprovedSeller(sellerEmail);
 
       if (!approved) {
@@ -156,7 +158,6 @@ router.post(
           success: false,
           message: "Only approved sellers can upload listing images.",
         });
-
         return;
       }
 
@@ -167,7 +168,6 @@ router.post(
           success: false,
           message: "Please select a valid image file.",
         });
-
         return;
       }
 
@@ -180,24 +180,20 @@ router.post(
           success: false,
           message: "Image upload configuration is missing.",
         });
-
         return;
       }
 
-      // Convert image to Base64
       const base64Image = image.buffer.toString("base64");
 
       const formData = new URLSearchParams();
       formData.append("image", base64Image);
 
-      // ImgBB API URL
       const uploadURL = new URL(
         "https://api.imgbb.com/1/upload"
       );
 
       uploadURL.searchParams.set("key", apiKey);
 
-      // Upload image to ImgBB
       const response = await fetch(uploadURL, {
         method: "POST",
         body: formData,
@@ -221,7 +217,6 @@ router.post(
           success: false,
           message: "Failed to upload image to ImgBB.",
         });
-
         return;
       }
 

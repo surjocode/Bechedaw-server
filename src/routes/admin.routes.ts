@@ -149,6 +149,111 @@ router.get("/users", async (_req: Request, res: Response) => {
 });
 
 // ==========================================
+// UPDATE USER ROLE
+// SELLER ROLE ONLY THROUGH APPLICATION
+// ==========================================
+
+router.patch(
+  "/users/:id/role",
+  async (req: Request, res: Response) => {
+    try {
+      const { id } = req.params;
+      const { role } = req.body as {
+        role?: unknown;
+      };
+
+      if (!isValidId(id)) {
+        return sendError(res, 400, "Invalid user ID.");
+      }
+
+      if (
+        role !== "user" &&
+        role !== "seller" &&
+        role !== "admin"
+      ) {
+        return sendError(res, 400, "Invalid user role.");
+      }
+
+      // Seller role must only be assigned through
+      // the seller application approval process.
+      if (role === "seller") {
+        return sendError(
+          res,
+          403,
+          "Seller role can only be assigned by approving a seller application."
+        );
+      }
+
+      const db = getDB();
+      const userId = new ObjectId(id);
+
+      const targetUser = await db.collection("user").findOne({
+        _id: userId,
+      });
+
+      if (!targetUser) {
+        return sendError(res, 404, "User not found.");
+      }
+
+      if (targetUser.isBanned === true) {
+        return sendError(
+          res,
+          403,
+          "Cannot change the role of a banned user."
+        );
+      }
+
+      const updateResult =
+        role === "user"
+          ? await db.collection("user").updateOne(
+              {
+                _id: userId,
+                isBanned: { $ne: true },
+              },
+              {
+                $set: {
+                  role: "user",
+                  updatedAt: new Date(),
+                },
+                $unset: {
+                  sellerStatus: "",
+                },
+              }
+            )
+          : await db.collection("user").updateOne(
+              {
+                _id: userId,
+                isBanned: { $ne: true },
+              },
+              {
+                $set: {
+                  role: "admin",
+                  updatedAt: new Date(),
+                },
+              }
+            );
+
+      if (updateResult.matchedCount === 0) {
+        return sendError(res, 404, "User not found.");
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: `User role changed to ${role} successfully.`,
+      });
+    } catch (error) {
+      console.error("Update user role error:", error);
+
+      return sendError(
+        res,
+        500,
+        "Failed to update user role."
+      );
+    }
+  }
+);
+
+// ==========================================
 // GET ALL SELLER APPLICATIONS
 // ==========================================
 
@@ -725,7 +830,11 @@ router.delete(
     } catch (error) {
       console.error("Admin delete listing error:", error);
 
-      return sendError(res, 500, "Failed to delete listing.");
+      return sendError(
+        res,
+        500,
+        "Failed to delete listing."
+      );
     }
   }
 );

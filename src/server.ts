@@ -93,6 +93,84 @@ export async function connectToMongoDB(): Promise<Db> {
       }
 
       // ==========================================
+      // DEFAULT CATEGORIES SEEDING
+      // ==========================================
+
+      const defaultCategories = [
+        {
+          name: "Electronics",
+          slug: "electronics",
+          description: "Electronic devices and gadgets.",
+          isActive: true,
+        },
+        {
+          name: "Mobile & Accessories",
+          slug: "mobile-accessories",
+          description: "Mobile phones and accessories.",
+          isActive: true,
+        },
+        {
+          name: "Computers & Laptops",
+          slug: "computers-laptops",
+          description: "Computers, laptops and accessories.",
+          isActive: true,
+        },
+        {
+          name: "Fashion & Clothing",
+          slug: "fashion-clothing",
+          description: "Clothing, shoes and fashion items.",
+          isActive: true,
+        },
+        {
+          name: "Home & Furniture",
+          slug: "home-furniture",
+          description: "Home appliances and furniture.",
+          isActive: true,
+        },
+        {
+          name: "Vehicles",
+          slug: "vehicles",
+          description: "Vehicles and vehicle accessories.",
+          isActive: true,
+        },
+        {
+          name: "Books & Education",
+          slug: "books-education",
+          description: "Books and educational materials.",
+          isActive: true,
+        },
+        {
+          name: "Sports & Fitness",
+          slug: "sports-fitness",
+          description: "Sports and fitness equipment.",
+          isActive: true,
+        },
+      ];
+
+      const categoriesCollection = db.collection("categories");
+
+      for (const category of defaultCategories) {
+        const existingCategory = await categoriesCollection.findOne({
+          $or: [
+            { slug: category.slug },
+            { name: category.name },
+          ],
+        });
+
+        if (!existingCategory) {
+          await categoriesCollection.insertOne({
+            ...category,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          });
+
+          console.log(`Category added: ${category.name}`);
+        }
+      }
+
+      console.log("Default categories checked successfully!");
+
+      // ==========================================
       // DATABASE INDEXES
       // ==========================================
 
