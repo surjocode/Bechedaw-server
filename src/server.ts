@@ -12,6 +12,7 @@ import adminRoutes from "./routes/admin.routes.js";
 import uploadRoutes from "./routes/upload.routes.js";
 import rentalRoutes from "./routes/rental.routes.js";
 import paymentRoutes from "./routes/payment.routes.js";
+import reviewRoutes from "./routes/reviews.routes.js";
 
 // ==========================================
 // ENVIRONMENT CONFIGURATION
@@ -64,38 +65,58 @@ export async function connectToMongoDB(): Promise<Db> {
 
       console.log("Successfully connected to MongoDB!");
 
-      // Get existing collections
       const collections = await db
         .listCollections({}, { nameOnly: true })
         .toArray();
 
-      // Ensure listings collection exists
-      const listingsExists = collections.some(
-        (collection) => collection.name === "listings"
+      const collectionNames = new Set(
+        collections.map((collection) => collection.name)
       );
 
-      if (!listingsExists) {
-        await db.createCollection("listings");
-        console.log("Listings collection created!");
-      } else {
-        console.log("Listings collection already exists!");
+      const requiredCollections = [
+        "listings",
+        "categories",
+        "orders",
+        "payments",
+        "reviews",
+        "wishlist",
+        "sellerApplications",
+      ];
+
+      for (const collectionName of requiredCollections) {
+        if (!collectionNames.has(collectionName)) {
+          await db.createCollection(collectionName);
+          console.log(`${collectionName} collection created!`);
+        } else {
+          console.log(`${collectionName} collection already exists!`);
+        }
       }
 
-      // Ensure categories collection exists
-      const categoriesExists = collections.some(
-        (collection) => collection.name === "categories"
+      // ==========================================
+      // DATABASE INDEXES
+      // ==========================================
+
+      await db.collection("reviews").createIndex(
+        { orderId: 1 },
+        { unique: true, name: "unique_review_per_order" }
       );
 
-      if (!categoriesExists) {
-        await db.createCollection("categories");
-        console.log("Categories collection created!");
-      } else {
-        console.log("Categories collection already exists!");
-      }
+      await db.collection("payments").createIndex(
+        { transactionId: 1 },
+        { unique: true, name: "unique_payment_transaction" }
+      );
+
+      await db.collection("wishlist").createIndex(
+        { userId: 1, listingId: 1 },
+        { unique: true, name: "unique_wishlist_item" }
+      );
+
+      console.log("Database indexes checked successfully!");
 
       return db;
     })().catch((error) => {
       connectionPromise = null;
+      db = null;
       throw error;
     });
   }
@@ -127,7 +148,6 @@ export function getMongoClient(): MongoClient {
 // MIDDLEWARES
 // ==========================================
 
-// CORS Middleware
 app.use(
   cors({
     origin: CLIENT_URL,
@@ -136,8 +156,8 @@ app.use(
 );
 
 // ==========================================
-// STRIPE WEBHOOK RAW BODY MIDDLEWARE
-// IMPORTANT: Must be before express.json()
+// STRIPE WEBHOOK RAW BODY
+// MUST BE BEFORE express.json()
 // ==========================================
 
 app.use(
@@ -184,17 +204,15 @@ app.get("/health", (_req, res) => {
 // API ROUTES
 // ==========================================
 
-// Temporary routes reused from Rentora.
-// These will be adapted to the Bechedaw marketplace.
-
 app.use("/api/listings", equipmentRoutes);
 app.use("/api/categories", categoryRoutes);
-app.use("/api/favorites", favoriteRoutes);
+app.use("/api/wishlist", favoriteRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/upload", uploadRoutes);
-app.use("/api/rentals", rentalRoutes);
+app.use("/api/orders", rentalRoutes);
 app.use("/api/payments", paymentRoutes);
+app.use("/api/reviews", reviewRoutes);
 
 // ==========================================
 // NOT FOUND HANDLER
