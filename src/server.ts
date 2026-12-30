@@ -268,13 +268,13 @@ app.use(async (_req, _res, next) => {
 // ==========================================
 
 app.get("/", (_req, res) => {
-  res.status(200).send("Bechedaw API is running!");
+  res.status(200).send("BazarLoop API is running!");
 });
 
 app.get("/health", (_req, res) => {
   res.status(200).json({
     success: true,
-    message: "Bechedaw Server is healthy.",
+    message: "BazarLoop Server is healthy.",
   });
 });
 
@@ -339,7 +339,7 @@ if (process.env.NODE_ENV !== "production") {
       await connectToMongoDB();
 
       app.listen(PORT, () => {
-        console.log(`Bechedaw server running on port ${PORT}.`);
+        console.log(`BazarLoop server running on port ${PORT}.`);
       });
     } catch (error) {
       console.error("Server startup failed:", error);

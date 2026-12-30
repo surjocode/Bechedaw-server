@@ -3,7 +3,7 @@ import { Router, type Request, type Response } from "express";
 import { ObjectId } from "mongodb";
 
 import { getDB } from "../server.js";
-import { verifyToken, verifyUser } from "../middleware/auth.middleware.js";
+import { verifyToken } from "../middleware/auth.middleware.js";
 
 const router = Router();
 
@@ -32,11 +32,21 @@ const getUserEmail = (req: Request): string | null => {
 const isValidObjectId = (id: unknown): id is string =>
   typeof id === "string" && ObjectId.isValid(id);
 
+const getActiveWishlistUser = async (email: string) => {
+  const db = getDB();
+
+  return db.collection("user").findOne({
+    email,
+    role: { $in: ["user", "seller"] },
+    isBanned: { $ne: true },
+  });
+};
+
 // ==========================================
 // PROTECT WISHLIST ROUTES
 // ==========================================
 
-router.use(verifyToken, verifyUser);
+router.use(verifyToken);
 
 // ==========================================
 // ADD LISTING TO WISHLIST
@@ -65,14 +75,7 @@ router.post("/", async (req: Request, res: Response) => {
     }
 
     const db = getDB();
-
-    // Allow active buyers and sellers.
-    // Admin and banned accounts cannot use wishlist.
-    const user = await db.collection("user").findOne({
-      email,
-      role: { $in: ["user", "seller"] },
-      isBanned: { $ne: true },
-    });
+    const user = await getActiveWishlistUser(email);
 
     if (!user) {
       return res.status(403).json({
@@ -83,7 +86,6 @@ router.post("/", async (req: Request, res: Response) => {
 
     const objectId = new ObjectId(listingId);
 
-    // Check whether listing exists and is available.
     const listing = await db.collection("listings").findOne({
       _id: objectId,
       status: { $in: ["approved", "active"] },
@@ -99,7 +101,6 @@ router.post("/", async (req: Request, res: Response) => {
     const wishlistCollection =
       db.collection<WishlistItem>("wishlist");
 
-    // Prevent duplicate wishlist entries.
     const existingItem = await wishlistCollection.findOne({
       userId: user._id,
       listingId: objectId,
@@ -154,12 +155,7 @@ router.get("/", async (req: Request, res: Response) => {
     }
 
     const db = getDB();
-
-    const user = await db.collection("user").findOne({
-      email,
-      role: { $in: ["user", "seller"] },
-      isBanned: { $ne: true },
-    });
+    const user = await getActiveWishlistUser(email);
 
     if (!user) {
       return res.status(403).json({
@@ -221,70 +217,62 @@ router.get("/", async (req: Request, res: Response) => {
 // REMOVE LISTING FROM WISHLIST
 // ==========================================
 
-router.delete(
-  "/:listingId",
-  async (req: Request, res: Response) => {
-    try {
-      const { listingId } = req.params;
+router.delete("/:listingId", async (req: Request, res: Response) => {
+  try {
+    const { listingId } = req.params;
 
-      if (!isValidObjectId(listingId)) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid listing ID.",
-        });
-      }
-
-      const email = getUserEmail(req);
-
-      if (!email) {
-        return res.status(401).json({
-          success: false,
-          message: "User authentication required.",
-        });
-      }
-
-      const db = getDB();
-
-      const user = await db.collection("user").findOne({
-        email,
-        role: { $in: ["user", "seller"] },
-        isBanned: { $ne: true },
-      });
-
-      if (!user) {
-        return res.status(403).json({
-          success: false,
-          message: "Only active buyer and seller accounts can modify the wishlist.",
-        });
-      }
-
-      const result = await db
-        .collection<WishlistItem>("wishlist")
-        .deleteOne({
-          userId: user._id as ObjectId,
-          listingId: new ObjectId(listingId),
-        });
-
-      if (result.deletedCount === 0) {
-        return res.status(404).json({
-          success: false,
-          message: "Wishlist item not found.",
-        });
-      }
-
-      return res.status(200).json({
-        success: true,
-        message: "Listing removed from wishlist successfully.",
-      });
-    } catch (error) {
-      console.error("Remove wishlist error:", error);
-
-      return res.status(500).json({
+    if (!isValidObjectId(listingId)) {
+      return res.status(400).json({
         success: false,
-        message: "Failed to remove listing from wishlist.",
+        message: "Invalid listing ID.",
       });
     }
+
+    const email = getUserEmail(req);
+
+    if (!email) {
+      return res.status(401).json({
+        success: false,
+        message: "User authentication required.",
+      });
+    }
+
+    const db = getDB();
+    const user = await getActiveWishlistUser(email);
+
+    if (!user) {
+      return res.status(403).json({
+        success: false,
+        message: "Only active buyer and seller accounts can modify the wishlist.",
+      });
+    }
+
+    const result = await db
+      .collection<WishlistItem>("wishlist")
+      .deleteOne({
+        userId: user._id as ObjectId,
+        listingId: new ObjectId(listingId),
+      });
+
+    if (result.deletedCount === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Wishlist item not found.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Listing removed from wishlist successfully.",
+    });
+  } catch (error) {
+    console.error("Remove wishlist error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to remove listing from wishlist.",
+    });
   }
-);
+});
 
 export default router;

@@ -238,7 +238,7 @@ router.post(
               currency: "usd",
               product_data: {
                 name: listing.title,
-                description: `Bechedaw order ${orderId}`,
+                description: `BazarLoop order ${orderId}`,
               },
               unit_amount: usdAmount,
             },
