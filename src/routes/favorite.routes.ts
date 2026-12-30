@@ -32,7 +32,10 @@ const getUserEmail = (req: Request): string | null => {
 const isValidObjectId = (id: unknown): id is string =>
   typeof id === "string" && ObjectId.isValid(id);
 
-// Protect all wishlist routes
+// ==========================================
+// PROTECT WISHLIST ROUTES
+// ==========================================
+
 router.use(verifyToken, verifyUser);
 
 // ==========================================
@@ -63,21 +66,24 @@ router.post("/", async (req: Request, res: Response) => {
 
     const db = getDB();
 
+    // Allow active buyers and sellers.
+    // Admin and banned accounts cannot use wishlist.
     const user = await db.collection("user").findOne({
       email,
-      role: "user",
+      role: { $in: ["user", "seller"] },
       isBanned: { $ne: true },
     });
 
     if (!user) {
       return res.status(403).json({
         success: false,
-        message: "Only active buyer accounts can use the wishlist.",
+        message: "Only active buyer and seller accounts can use the wishlist.",
       });
     }
 
     const objectId = new ObjectId(listingId);
 
+    // Check whether listing exists and is available.
     const listing = await db.collection("listings").findOne({
       _id: objectId,
       status: { $in: ["approved", "active"] },
@@ -93,6 +99,7 @@ router.post("/", async (req: Request, res: Response) => {
     const wishlistCollection =
       db.collection<WishlistItem>("wishlist");
 
+    // Prevent duplicate wishlist entries.
     const existingItem = await wishlistCollection.findOne({
       userId: user._id,
       listingId: objectId,
@@ -150,14 +157,14 @@ router.get("/", async (req: Request, res: Response) => {
 
     const user = await db.collection("user").findOne({
       email,
-      role: "user",
+      role: { $in: ["user", "seller"] },
       isBanned: { $ne: true },
     });
 
     if (!user) {
       return res.status(403).json({
         success: false,
-        message: "Only active buyer accounts can view the wishlist.",
+        message: "Only active buyer and seller accounts can view the wishlist.",
       });
     }
 
@@ -240,14 +247,14 @@ router.delete(
 
       const user = await db.collection("user").findOne({
         email,
-        role: "user",
+        role: { $in: ["user", "seller"] },
         isBanned: { $ne: true },
       });
 
       if (!user) {
         return res.status(403).json({
           success: false,
-          message: "Only active buyer accounts can modify the wishlist.",
+          message: "Only active buyer and seller accounts can modify the wishlist.",
         });
       }
 
