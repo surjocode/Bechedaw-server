@@ -72,7 +72,19 @@ const SORT_OPTIONS: readonly SortOption[] = [
 // ==========================================
 
 function isValidObjectId(id: unknown): id is string {
-  return typeof id === "string" && ObjectId.isValid(id);
+  return typeof id === "string" && /^[0-9a-fA-F]{24}$/.test(id);
+}
+
+function toObjectId(value: unknown): ObjectId | null {
+  if (value instanceof ObjectId) {
+    return value;
+  }
+
+  if (isValidObjectId(value)) {
+    return new ObjectId(value);
+  }
+
+  return null;
 }
 
 function isListingCondition(
@@ -164,11 +176,7 @@ router.get("/", async (req: Request, res: Response) => {
       return sendError(res, 400, "Invalid page number.");
     }
 
-    if (
-      !Number.isInteger(limit) ||
-      limit < 1 ||
-      limit > 50
-    ) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
       return sendError(
         res,
         400,
@@ -342,11 +350,21 @@ router.get(
         );
       }
 
+      const sellerId = toObjectId(seller._id);
+
+      if (!sellerId) {
+        return sendError(
+          res,
+          500,
+          "Seller account information is invalid."
+        );
+      }
+
       const db = getDB();
 
       const listings = await db
         .collection<Listing>("listings")
-        .find({ sellerId: seller._id })
+        .find({ sellerId })
         .sort({ createdAt: -1 })
         .toArray();
 
@@ -440,6 +458,27 @@ router.post(
           "Your seller account must be approved before creating listings."
         );
       }
+
+      const sellerId = toObjectId(seller._id);
+
+      if (!sellerId) {
+        console.error("Invalid seller account ID:", {
+          sellerEmail: seller.email,
+          sellerId: seller._id,
+        });
+
+        return sendError(
+          res,
+          500,
+          "Seller account information is invalid."
+        );
+      }
+
+      console.log("NEW LISTING SELLER DEBUG:", {
+        sellerId: sellerId.toHexString(),
+        sellerEmail: seller.email,
+        isObjectId: sellerId instanceof ObjectId,
+      });
 
       const body = req.body as Record<string, unknown>;
 
@@ -550,7 +589,7 @@ router.post(
         categoryId: new ObjectId(categoryId),
         condition,
         location: location.trim(),
-        sellerId: seller._id,
+        sellerId,
         status: "pending",
         isFeatured: false,
         views: 0,
@@ -609,6 +648,16 @@ router.patch(
           res,
           403,
           "Only approved sellers can update listings."
+        );
+      }
+
+      const sellerId = toObjectId(seller._id);
+
+      if (!sellerId) {
+        return sendError(
+          res,
+          500,
+          "Seller account information is invalid."
         );
       }
 
@@ -750,7 +799,7 @@ router.patch(
         .updateOne(
           {
             _id: listingId,
-            sellerId: seller._id,
+            sellerId,
             status: { $ne: "sold" },
           },
           {
@@ -816,13 +865,23 @@ router.delete(
         );
       }
 
+      const sellerId = toObjectId(seller._id);
+
+      if (!sellerId) {
+        return sendError(
+          res,
+          500,
+          "Seller account information is invalid."
+        );
+      }
+
       const db = getDB();
 
       const result = await db
         .collection<Listing>("listings")
         .deleteOne({
           _id: new ObjectId(id),
-          sellerId: seller._id,
+          sellerId,
         });
 
       if (result.deletedCount === 0) {

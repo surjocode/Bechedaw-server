@@ -34,7 +34,7 @@ interface Listing {
   _id: ObjectId;
   title: string;
   price: number;
-  sellerId: ObjectId;
+  sellerId?: unknown;
   status: string;
 }
 
@@ -71,6 +71,18 @@ function isValidObjectId(value: unknown): value is string {
     typeof value === "string" &&
     /^[0-9a-fA-F]{24}$/.test(value)
   );
+}
+
+function toObjectId(value: unknown): ObjectId | null {
+  if (value instanceof ObjectId) {
+    return value;
+  }
+
+  if (isValidObjectId(value)) {
+    return new ObjectId(value);
+  }
+
+  return null;
 }
 
 function isOrderStatus(value: unknown): value is OrderStatus {
@@ -138,6 +150,18 @@ router.post(
         );
       }
 
+      const buyerId = toObjectId(buyer._id);
+
+      if (!buyerId) {
+        console.error("Invalid buyer ID:", buyer._id);
+
+        return sendError(
+          res,
+          500,
+          "Buyer account information is invalid."
+        );
+      }
+
       const objectId = new ObjectId(listingId);
 
       const listing = await db
@@ -155,7 +179,25 @@ router.post(
         );
       }
 
-      if (listing.sellerId.equals(buyer._id as ObjectId)) {
+      // Validate listing seller ID.
+      const sellerId = toObjectId(listing.sellerId);
+
+      if (!sellerId) {
+        console.error("Invalid listing seller information:", {
+          listingId: listing._id,
+          listingTitle: listing.title,
+          sellerId: listing.sellerId,
+        });
+
+        return sendError(
+          res,
+          500,
+          "Listing seller information is missing or invalid."
+        );
+      }
+
+      // Prevent buying own listing.
+      if (sellerId.equals(buyerId)) {
         return sendError(
           res,
           403,
@@ -163,13 +205,30 @@ router.post(
         );
       }
 
-      // Prevent duplicate active orders for a single listing.
+      if (
+        typeof listing.price !== "number" ||
+        !Number.isFinite(listing.price) ||
+        listing.price <= 0
+      ) {
+        return sendError(
+          res,
+          400,
+          "Listing price is invalid."
+        );
+      }
+
+      // Prevent duplicate active or completed orders.
       const existingOrder = await db
         .collection<Order>("orders")
         .findOne({
           listingId: objectId,
           status: {
-            $in: ["pending", "confirmed", "shipped", "delivered"],
+            $in: [
+              "pending",
+              "confirmed",
+              "shipped",
+              "delivered",
+            ],
           },
         });
 
@@ -184,8 +243,8 @@ router.post(
       const now = new Date();
 
       const newOrder: Order = {
-        buyerId: buyer._id as ObjectId,
-        sellerId: listing.sellerId,
+        buyerId,
+        sellerId,
         listingId: objectId,
         amount: listing.price,
         status: "pending",
@@ -210,7 +269,11 @@ router.post(
     } catch (error) {
       console.error("Create order error:", error);
 
-      return sendError(res, 500, "Failed to create order.");
+      return sendError(
+        res,
+        500,
+        "Failed to create order."
+      );
     }
   }
 );
@@ -241,7 +304,21 @@ router.get(
       });
 
       if (!buyer) {
-        return sendError(res, 403, "Active buyer account required.");
+        return sendError(
+          res,
+          403,
+          "Active buyer account required."
+        );
+      }
+
+      const buyerId = toObjectId(buyer._id);
+
+      if (!buyerId) {
+        return sendError(
+          res,
+          500,
+          "Buyer account information is invalid."
+        );
       }
 
       const orders = await db
@@ -249,7 +326,7 @@ router.get(
         .aggregate([
           {
             $match: {
-              buyerId: buyer._id,
+              buyerId,
             },
           },
           {
@@ -282,7 +359,11 @@ router.get(
     } catch (error) {
       console.error("Get buyer orders error:", error);
 
-      return sendError(res, 500, "Failed to fetch your orders.");
+      return sendError(
+        res,
+        500,
+        "Failed to fetch your orders."
+      );
     }
   }
 );
@@ -321,12 +402,22 @@ router.get(
         );
       }
 
+      const sellerId = toObjectId(seller._id);
+
+      if (!sellerId) {
+        return sendError(
+          res,
+          500,
+          "Seller account information is invalid."
+        );
+      }
+
       const orders = await db
         .collection<Order>("orders")
         .aggregate([
           {
             $match: {
-              sellerId: seller._id,
+              sellerId,
             },
           },
           {
@@ -359,7 +450,11 @@ router.get(
     } catch (error) {
       console.error("Get seller orders error:", error);
 
-      return sendError(res, 500, "Failed to fetch seller orders.");
+      return sendError(
+        res,
+        500,
+        "Failed to fetch seller orders."
+      );
     }
   }
 );
@@ -412,6 +507,16 @@ router.patch(
         );
       }
 
+      const sellerId = toObjectId(seller._id);
+
+      if (!sellerId) {
+        return sendError(
+          res,
+          500,
+          "Seller account information is invalid."
+        );
+      }
+
       if (!["shipped", "delivered"].includes(status)) {
         return sendError(
           res,
@@ -420,10 +525,14 @@ router.patch(
         );
       }
 
-      const order = await db.collection<Order>("orders").findOne({
-        _id: new ObjectId(id),
-        sellerId: seller._id as ObjectId,
-      });
+      const orderId = new ObjectId(id);
+
+      const order = await db
+        .collection<Order>("orders")
+        .findOne({
+          _id: orderId,
+          sellerId,
+        });
 
       if (!order) {
         return sendError(
@@ -457,8 +566,8 @@ router.patch(
         .collection<Order>("orders")
         .updateOne(
           {
-            _id: new ObjectId(id),
-            sellerId: seller._id as ObjectId,
+            _id: orderId,
+            sellerId,
             status: order.status,
           },
           {
@@ -484,7 +593,11 @@ router.patch(
     } catch (error) {
       console.error("Update order status error:", error);
 
-      return sendError(res, 500, "Failed to update order status.");
+      return sendError(
+        res,
+        500,
+        "Failed to update order status."
+      );
     }
   }
 );
@@ -535,9 +648,95 @@ router.get(
     } catch (error) {
       console.error("Get admin orders error:", error);
 
-      return sendError(res, 500, "Failed to fetch all orders.");
+      return sendError(
+        res,
+        500,
+        "Failed to fetch all orders."
+      );
     }
   }
 );
+
+
+ // ==========================================
+ // REPAIR CANON DSLR LISTING SELLER ID
+ // TEMPORARY ADMIN ONLY
+ // ==========================================
+
+router.patch(
+  "/repair-canon-seller",
+  verifyToken,
+  verifyAdmin,
+  async (_req: Request, res: Response) => {
+    try {
+      const db = getDB();
+
+      const listingId = new ObjectId(
+        "6b32435a6f2e2b3b8b3ef48f"
+      );
+
+      const sellerId = new ObjectId(
+        "6b3286c304d6a85b0220951e"
+      );
+
+      // Confirm the seller exists and is approved.
+      const seller = await db.collection("user").findOne({
+        _id: sellerId,
+        role: "seller",
+        sellerStatus: "approved",
+        isBanned: { $ne: true },
+      });
+
+      if (!seller) {
+        return sendError(
+          res,
+          404,
+          "Approved seller account not found."
+        );
+      }
+
+      // Update only the specified listing.
+      const result = await db.collection("listings").updateOne(
+        {
+          _id: listingId,
+          title: "Canon DSLR Camera",
+        },
+        {
+          $set: {
+            sellerId,
+            updatedAt: new Date(),
+          },
+        }
+      );
+
+      if (result.matchedCount === 0) {
+        return sendError(
+          res,
+          404,
+          "Canon DSLR Camera listing not found."
+        );
+      }
+
+      const updatedListing = await db
+        .collection("listings")
+        .findOne({ _id: listingId });
+
+      return res.status(200).json({
+        success: true,
+        message: "Listing seller information repaired.",
+        data: updatedListing,
+      });
+    } catch (error) {
+      console.error("Repair listing seller error:", error);
+
+      return sendError(
+        res,
+        500,
+        "Failed to repair listing seller information."
+      );
+    }
+  }
+);
+
 
 export default router;
